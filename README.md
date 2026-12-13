@@ -29,6 +29,15 @@ for longest-edge ties and descending for shortest-edge ties.
 
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/Electrostatics/FETK)
 
+Release packages
+----------------
+
+The release workflow publishes the version and changelog from the `release` branch and then packages that tag.
+To package an existing source release without moving its tag, run `gh workflow run Build.yaml --ref main -f release_tag=1.9.4`, substituting the desired tag.
+Linux builds use GNU C17 for compatibility with the pinned SuperLU source.
+The read-only build jobs check the platform archives and retain them as workflow artifacts.
+A separate job uploads them to the existing release using the built-in GitHub token; it does not overwrite existing release assets.
+
 Welcome to a *modified* version of the FETK (The Finite Element Toolkit).
 
 The reason that this exists is to deal with issues that we've discovered in the FETK.  The FETK is open source software (see http://www.fetk.org), and yet it's not hosted in a manner that is conducive to forking and merge requests.  At least not to our knowledge.  Therefore we have created this *"fork"* until a more permanent solution presents itself.

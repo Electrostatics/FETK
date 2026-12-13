@@ -7,7 +7,15 @@ on:
   pull_request:
 
   workflow_dispatch:
-
+    inputs:
+      release_tag:
+        description: Existing release tag to package (leave blank for a build only)
+        type: string
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -42,7 +50,8 @@ jobs:
     env:
       # job-wide environment variables to use in `run` commands to avoid command-injection risks
       CMAKE_SYSTEM: ${{ matrix.CMAKE_SYSTEM }}
-      CREATE_PACKAGE: ${{ startsWith(github.ref, 'refs/tags/') }}
+      RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+      CREATE_PACKAGE: ${{ inputs.release_tag != '' || startsWith(github.ref, 'refs/tags/') }}
       BLA_VENDOR: ${{ matrix.BLA_VENDOR }}
       WIN_DEPENDENCIES_RELEASE: ${{ matrix.WIN_DEPENDENCIES_RELEASE }}
 
@@ -53,7 +62,17 @@ jobs:
         uses: microsoft/setup-msbuild@v1.0.2
 
       - name: Checkout the repo 
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Check release version
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        run: |
+          version=$(awk '$1 == "FETK" && $2 == "Version" {print $3}' VERSION)
+          [[ "$RELEASE_TAG" == "$version" ]]
 
       - name: Install linux dependencies
         if: startsWith(matrix.os, 'ubuntu')  # Linux only
@@ -92,8 +111,11 @@ jobs:
           extra_flags=()
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             extra_flags+=("-DCMAKE_C_FLAGS=-Wno-error=implicit-int")
+          else
+            extra_flags+=("-DCMAKE_C_FLAGS=-std=gnu17")
           fi
           cmake -DBLA_VENDOR=${BLA_VENDOR} -DCREATE_PACKAGE=${CREATE_PACKAGE} \
+            -DFETK_BUILD_TESTS=${CREATE_PACKAGE} \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "${extra_flags[@]}" ..
         shell: bash
 
@@ -121,34 +143,54 @@ jobs:
           cd build
           cmake --build . --config Release --parallel 1 --target install
 
-      - name: Extract values
-        run: |
-          sed -e 's/#.*//g' VERSION
-          version="$(cat VERSION | xargs)"
-          echo $version
-          version_array=($version)
-          echo ${version_array[2]}
-          version_stripped=`echo "${version_array[2]}" | sed -e 's/-[A-Za-z0-9_-]*$//g'`
-          echo ::set-output name=fetk-version-stripped::${version_stripped}
-        shell: bash
-        id: job-values
+      - name: Test Unix release builds
+        if: env.RELEASE_TAG != '' && runner.os != 'Windows'
+        run: ctest --test-dir build -R '^(gem_|tetgen_pool_|gamer_read_off)' --no-tests=error --output-on-failure
 
-      - name: Generate Assets
-        if: startswith(github.ref, 'refs/tags/')  # Tag/release only
+      - name: Package and verify libraries
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        env:
+          EXTENSION: ${{ matrix.PACKAGE_TYPE }}
         run: |
           cd build
           cpack
+          archive="FETK-${RELEASE_TAG%%-*}-${CMAKE_SYSTEM}.${EXTENSION}"
+          mkdir verify
+          (cd verify && cmake -E tar xf "../$archive")
+          for lib in gamer maloc punc mc; do
+            filename="lib$lib.a"
+            if [[ "$RUNNER_OS" == Windows ]]; then filename="$lib.lib"; fi
+            [[ -n "$(find verify -path "*/lib/$filename" -size +0c -print -quit)" ]] || {
+              echo "Missing or empty $filename in $archive" >&2; exit 1;
+            }
+          done
+          echo "PACKAGE_PATH=build/$archive" >> "$GITHUB_ENV"
 
-      - name: Contents of the build dir
-        if: startsWith(github.ref, 'refs/tags/')  # Tag/release only
-        run: ls build
-
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/')  # Tag/release only
-        uses: softprops/action-gh-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      - name: Retain verified package
+        if: env.RELEASE_TAG != ''
+        uses: actions/upload-artifact@v4
         with:
-          files: |
-            build/FETK-${{ steps.job-values.outputs.fetk-version-stripped }}-${{ matrix.CMAKE_SYSTEM }}.${{ matrix.PACKAGE_TYPE }}
-          fail_on_unmatched_files: true
+          name: package-${{ matrix.CMAKE_SYSTEM }}
+          path: ${{ env.PACKAGE_PATH }}
+          if-no-files-found: error
+
+  publish:
+    needs: Build
+    if: inputs.release_tag != '' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+      - name: Attach packages to existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" packages/* --repo "$GITHUB_REPOSITORY"

@@ -13,39 +13,33 @@ permissions:
 jobs:
 
   Release:
-  
+    if: github.ref == 'refs/heads/release'
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     runs-on: ubuntu-latest
 
     steps:
-
-      - name: Checkout the repo 
-        uses: actions/checkout@v2
-
-      - name: Extract values
-        run: |
-          version="$(cat VERSION | xargs)"
-          echo $version
-          version_array=($version)
-          echo ${version_array[2]}
-          echo ::set-output name=fetk-version::${version_array[2]}
-        shell: bash
-        id: job-values
-
-      - name: Create tag
-        uses: tvdias/github-tagger@v0.0.1
+      - uses: actions/checkout@v4
         with:
-          repo-token: "${{ secrets.RELEASE_TOKEN }}"
-          tag: ${{ steps.job-values.outputs.fetk-version }}
+          persist-credentials: false
 
-      - name: Extract release text
-        run: |
-          ./extract_section.sh -f CHANGELOG.md -v ${{ steps.job-values.outputs.fetk-version }} > release.md
-          cat release.md
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v1
+      - name: Publish tagged source
+        id: publish
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        with:
-          body_path: release.md
-          tag_name: ${{ steps.job-values.outputs.fetk-version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(awk '$1 == "FETK" && $2 == "Version" {print $3}' VERSION)
+          grep -Fxq "## $version" CHANGELOG.md
+          ./extract_section.sh -f CHANGELOG.md -v "$version" > release.md
+          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file release.md
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: Release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/Build.yaml
+    with:
+      release_tag: ${{ needs.Release.outputs.tag }}
