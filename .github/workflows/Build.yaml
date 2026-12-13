@@ -112,7 +112,7 @@ jobs:
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             extra_flags+=("-DCMAKE_C_FLAGS=-Wno-error=implicit-int")
           else
-            extra_flags+=("-DCMAKE_C_FLAGS=-std=gnu17")
+            extra_flags+=("-DCMAKE_C_FLAGS=-std=gnu17 -Wno-error=implicit-int")
           fi
           cmake -DBLA_VENDOR=${BLA_VENDOR} -DCREATE_PACKAGE=${CREATE_PACKAGE} \
             -DFETK_BUILD_TESTS=${CREATE_PACKAGE} \
