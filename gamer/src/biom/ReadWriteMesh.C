@@ -29,6 +29,11 @@
  * ***************************************************************************
  */
 
+#include <cctype>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
 #include <gamer/biom.h>
 #include <gamer/tetgen.h>
 #include "gamercf.h"
@@ -335,199 +340,101 @@ int rgb_to_marker(float r, float g, float b)
  *           provided, a surface mesh will be extracted
  * ***************************************************************************
  */
+static bool read_off_integer(std::istream& input, int& value)
+{
+  if (!(input >> value))
+    return false;
+  int next = input.peek();
+  return next == std::char_traits<char>::eof() || std::isspace(next);
+}
+
 SurfaceMesh* SurfaceMesh_readOFF(char *input_name)
 {
-  unsigned int n,m;
-  unsigned int a,b,c,d;
-  float x,y,z, color_r, color_g, color_b, color_a;
-  TeTraMesh *volmesh = NULL;
-  int v_n, t_n, e_n, character;
-  char line[256];
-  FILE *fin = NULL;
-  fpos_t position;
-  int* face_markers = NULL;
-  bool has_marker = false;
-  SurfaceMesh* surfmesh = NULL;
-  
-
-  if ((fin = fopen(input_name, "r"))==NULL){
-    printf("Read error. File \'%s\' could not be read.\n", input_name);
-      exit(1);
-  };
-  
-  while (fgets(line, 256, fin) != NULL) {
-    if (line[0]=='O' && line[1]=='F' && line[2]=='F')
+  std::ifstream fin(input_name);
+  std::string line;
+  if (!fin) {
+    fprintf(stderr, "Read error. File '%s' could not be read.\n", input_name);
+    exit(1);
+  }
+  while (std::getline(fin, line)) {
+    if (line.compare(0, 3, "OFF") == 0)
       break;
   }
-  
-  if (fscanf(fin,"%d %d %d\n", &v_n, &t_n, &e_n) != 3){
-    printf("Read error. Expected 3 integer number for the number of vertices "
-	   "and simplices.\n");
+
+  int v_n, t_n, e_n;
+  if (!read_off_integer(fin, v_n) || !read_off_integer(fin, t_n) ||
+      !read_off_integer(fin, e_n) || v_n <= 0 || t_n <= 0 || e_n < 0 ||
+      (size_t)v_n > (size_t)-1 / sizeof(FLTVECT) ||
+      (size_t)t_n > (size_t)-1 / sizeof(INT3VECT)) {
+    fprintf(stderr, "Read error. Invalid OFF mesh counts.\n");
     exit(1);
   }
-    
   printf("   vertices: %d --- simplices: %d \n", v_n, t_n);
-  
-  // Assign memory
-  surfmesh = SurfaceMesh_ctor(v_n, t_n);
-  
-  // Read vertex coordinates
-  for (n = 0; n < surfmesh->nv; n++) {
-    if (fscanf(fin, "%f %f %f\n", &x, &y, &z) != 3){
-      printf("Read error. Expected 3 floats for the coordinates of vertex: %d.\n", n);
-      exit(1);
-    }
-
-    surfmesh->vertex[n].x = x;
-    surfmesh->vertex[n].y = y;
-    surfmesh->vertex[n].z = z;
-  }
-  
-  // Read the number of vertices per simplex from the first line of simplices
-  n = fscanf(fin, "%d", &m);
-    
-  // Check format of the read simplices
-  if (m != 3 && m != 4) {
-    printf("Read error. Expected a 3 or 4 for the first value in the first simplex line.\n");
+  SurfaceMesh* surfmesh = SurfaceMesh_ctor(v_n, t_n);
+  if (!surfmesh->vertex || !surfmesh->face) {
+    fprintf(stderr, "Read error. Cannot allocate OFF mesh.\n");
     exit(1);
   }
-  
-  // Input is surface mesh
-  else if (m == 3) {
-    printf("   Input is surface mesh.\n");
-    
-    // Read the rest of the first line
-    if (fscanf(fin, "%d %d %d", &a, &b, &c) != 3){
-      printf("Read error. Expected 3 integers for the first simplex.\n", n);
+  for (int n = 0; n < v_n; n++) {
+    FLTVECT& vertex = surfmesh->vertex[n];
+    if (!(fin >> vertex.x >> vertex.y >> vertex.z)) {
+      fprintf(stderr, "Read error. Expected 3 coordinates for vertex %d.\n", n);
       exit(1);
     }
-    
-    // Get position of file and check if we have more symbols
-    fgetpos(fin, &position);
-
-    // Read any blanks
-    character = fgetc(fin);
-    while (character == ' '){
-      character = fgetc(fin);
-    }
-
-    // If we do not have en end of line character we have marker
-    if (character != '\n'){
-
-      // Set marker flag
-      has_marker = true;
-
-      // Rewind the file pointer
-      fsetpos(fin, &position);
-
-      // Reset facemarkers
-      SurfaceMesh_resetFaceMarkers(surfmesh);
-
-      // Read first rgb values
-      if (fscanf(fin, "%f %f %f %f", &color_r, &color_g, &color_b, &color_a) != 4){
-	printf("Read error. Expected 4 floats for the RGBA values of the first face.\n");
-	exit(1);
-      }
-      
-      // Get the first face marker
-      surfmesh->face_markers[0] = rgb_to_marker(color_r, color_g, color_b);
-
-      while (fgetc(fin) != '\n'){}
-    }
-
-    // Assign first simplex
-    surfmesh->face[0].a = a;
-    surfmesh->face[0].b = b;
-    surfmesh->face[0].c = c;
-    
-    // Read the rest of the simplices
-    for (n = 1; n < surfmesh->nf; n++) {
-      if (fscanf(fin, "%d %d %d %d", &m, &a, &b, &c) != 4){
-	printf("Read error. Expected 4 integers for simplex %d.\n", n);
-	exit(1);
-      }
-      surfmesh->face[n].a = a;
-      surfmesh->face[n].b = b;
-      surfmesh->face[n].c = c;
-
-      // If we have face markers
-      if (has_marker){
-      
-	// Read first rgb values
-	if (fscanf(fin, "%f %f %f %f", &color_r, &color_g, &color_b, &color_a) != 4){
-	  printf("Read error. Expected 4 floats for the RGBA values of face: %d.\n", n);
-	  exit(1);
-	}
-      
-	// Get the other face markers
-	surfmesh->face_markers[n] = rgb_to_marker(color_r, color_g, color_b);
-
-      }
-
-      // Skip any additional character on this line
-      while (fgetc(fin) != '\n'){}
-    }
-
-    // Close file
-    fclose(fin);
   }
 
-  // Input is tetrahedral mesh.
-  else {
-    printf("   Input is volumetric mesh...\n");
-    fclose(fin);
-
-    // Create tetrahedal mesh
-    volmesh = (TeTraMesh*)malloc(sizeof(TeTraMesh));
-    volmesh->nv = surfmesh->nv;
-    volmesh->nf = surfmesh->nf;
-    volmesh->neighbor = NULL;
-
-    // We have allready read the vertex coordinates
-    volmesh->vertex = surfmesh->vertex;
-
-    // Assign memory for faces
-    volmesh->face = (INT4VECT *)malloc(sizeof(INT4VECT)*volmesh->nf);
-
-    // Read the rest of the first line
-    if (fscanf(fin, "%d %d %d %d", &a, &b, &c, &d) != 4){
-      printf("Read error. Expected 4 integers for the first simplex.\n", n);
+  int arity = 0;
+  std::vector<INT4VECT> tetrahedra;
+  for (int n = 0; n < t_n; n++) {
+    std::getline(fin >> std::ws, line);
+    std::istringstream face(line);
+    int count, index[4];
+    if (!fin || !read_off_integer(face, count) || (count != 3 && count != 4) ||
+        (n != 0 && count != arity)) {
+      fprintf(stderr, "Read error. Invalid OFF simplex size at face %d.\n", n);
       exit(1);
     }
-          
-    // Skip any additional character on this line
-    while (fgetc(fin) != '\n'){}
-
-    // Assign first simplex from allready read data
-    volmesh->face[0].a = a;
-    volmesh->face[0].b = b;
-    volmesh->face[0].c = c;
-    volmesh->face[0].d = d;
-    
-    // Read the rest of the simplices
-    for (n = 1; n < volmesh->nf; n++) {
-      if (fscanf(fin, "%d %d %d %d %d", &m, &a, &b, &c, &d) != 5){
-	printf("Read error. Expected 5 integers for simplex %d.\n", n);
-	exit(1);
+    arity = count;
+    for (int i = 0; i < count; i++) {
+      if (!read_off_integer(face, index[i]) || index[i] < 0 || index[i] >= v_n) {
+        fprintf(stderr, "Read error. Invalid OFF vertex index at face %d.\n", n);
+        exit(1);
       }
-      volmesh->face[n].a = a;
-      volmesh->face[n].b = b;
-      volmesh->face[n].c = c;
-      volmesh->face[n].d = d;
-
-      // Skip any additional character on this line
-      while (fgetc(fin) != '\n'){}
     }
-    
-    fclose(fin);
-
-    SurfaceExtract(volmesh, surfmesh);
-    free(volmesh->vertex);
-    free(volmesh->face);
-    free(volmesh);
-    
+    if (count == 4) {
+      INT4VECT tet = {};
+      tet.a = index[0];
+      tet.b = index[1];
+      tet.c = index[2];
+      tet.d = index[3];
+      tetrahedra.push_back(tet);
+    } else {
+      surfmesh->face[n].a = index[0];
+      surfmesh->face[n].b = index[1];
+      surfmesh->face[n].c = index[2];
+      if (n == 0 && (face >> std::ws).good())
+        SurfaceMesh_resetFaceMarkers(surfmesh);
+      if (surfmesh->face_markers) {
+        float r, g, b, a;
+        if (!(face >> r >> g >> b >> a)) {
+          fprintf(stderr, "Read error. Expected RGBA values for face %d.\n", n);
+          exit(1);
+        }
+        surfmesh->face_markers[n] = rgb_to_marker(r, g, b);
+      }
+    }
   }
 
+  if (arity == 4) {
+    TeTraMesh volume = {};
+    volume.nv = surfmesh->nv;
+    volume.nf = surfmesh->nf;
+    volume.vertex = surfmesh->vertex;
+    volume.face = &tetrahedra[0];
+    free(surfmesh->face);
+    SurfaceExtract(&volume, surfmesh);
+    free(volume.vertex);
+  }
   return surfmesh;
 }
 

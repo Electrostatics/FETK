@@ -38,6 +38,14 @@ add_library(gamer ${SOURCES} ${EXTERNAL_HEADERS} ${INTERNAL_HEADERS})
 target_link_libraries(gamer ${GAMER_EXT_LIBS} ${GAMER_INT_LIBS})
 
 if(FETK_BUILD_TESTS)
+    add_executable(test_read_off ../tests/test_read_off.cpp)
+    target_link_libraries(test_read_off gamer)
+    add_test(NAME gamer_read_off COMMAND ${CMAKE_COMMAND}
+        -DREADER=$<TARGET_FILE:test_read_off>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_read_off.cmake)
+    add_test(NAME gamer_read_off_molecular COMMAND test_read_off
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tools/MolecularMesh/1CID.pdb.output.surf.off molecular)
+    set_tests_properties(gamer_read_off_molecular PROPERTIES TIMEOUT 60)
     add_executable(test_tetgen_pool ../tests/test_tetgen_pool.cpp)
     target_link_libraries(test_tetgen_pool gamer)
     foreach(case rollover invalid mesh attribute-limit)

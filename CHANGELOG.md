@@ -1,17 +1,17 @@
 # FETK Changelog
 
-## Current version
+## 1.9.4
 
-Unreleased
+December 12, 2026
 
-* Validate bundled TetGen memory-pool sizes and point/tetrahedron attribute
-  counts before allocation; invalid sizes now raise a TetGen error instead of
-  producing undersized blocks. Add GAMER pool regressions with sanitizer CI.
-
-* Fix stack buffer overruns in tetrahedral TEC export by using constant labels.
-  Add triangle and tetrahedron output regressions and sanitizer coverage.
+* Reject invalid GAMer OFF face indices before neighbor-list construction to prevent out-of-bounds writes when processing untrusted meshes.
+* Fix tetrahedral OFF input stream handling and allocate enough space for all boundary triangles during surface extraction.
+* Add sanitizer regressions for OFF parsing, tetrahedral boundary extraction, and neighbor-list construction on a shipped molecular mesh.
+* Validate bundled TetGen memory-pool sizes and point/tetrahedron attribute counts before allocation.
+* Fix stack buffer overruns in tetrahedral TEC export and add triangle and tetrahedron export regressions.
+* Avoid integer overflow when ordering mesh edges during refinement and when computing allocation and copy sizes.
 * Declare MALOC's Windows Winsock dependency for consumers using Vio.
-* Add Fedora Docker container spec for troubleshooting builds on that platform.
+* Add a Fedora container build specification and repair legacy build workflow configuration and failure handling.
 
 ## 1.9.3
 

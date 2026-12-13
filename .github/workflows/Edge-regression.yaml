@@ -100,7 +100,7 @@ jobs:
         run: ctest --test-dir build-tec -R gem_tec --verbose --output-on-failure
 
   tetgen-pool-sanitizers:
-    name: TetGen pool sanitizers
+    name: GAMer OFF and TetGen pool sanitizers
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -113,7 +113,7 @@ jobs:
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
-      - name: Build TetGen pool regressions
-        run: cmake --build build-tetgen --target test_tetgen_pool --parallel 2
-      - name: Test TetGen pools
-        run: ctest --test-dir build-tetgen -R tetgen_pool --verbose --output-on-failure
+      - name: Build GAMer regressions
+        run: cmake --build build-tetgen --target test_tetgen_pool test_read_off --parallel 2
+      - name: Test TetGen pools and OFF meshes
+        run: ctest --test-dir build-tetgen -R 'tetgen_pool|gamer_read_off' --verbose --output-on-failure

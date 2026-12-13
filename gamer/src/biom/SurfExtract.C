@@ -30,6 +30,7 @@
  */
 
 
+#include <climits>
 #include <gamer/biom.h>
 #include "gamercf.h"
 
@@ -58,8 +59,17 @@ void SurfaceExtract(TeTraMesh* volmesh, SurfaceMesh* surfmesh)
   unsigned int num_surfaces_vertices;
   INT3VECT* surfmesh_face; 
 
-  // Initalize enough memory
-  surfmesh_face = (INT3VECT*)malloc(sizeof(INT3VECT)*volmesh->nf);
+  // Each tetrahedron can contribute four boundary triangles.
+  if (volmesh->nf > INT_MAX / 4 ||
+      volmesh->nf > (size_t)-1 / sizeof(INT3VECT) / 4) {
+    fprintf(stderr, "Too many tetrahedra for surface extraction.\n");
+    exit(1);
+  }
+  surfmesh_face = (INT3VECT*)malloc(sizeof(INT3VECT)*4*volmesh->nf);
+  if (!surfmesh_face && volmesh->nf) {
+    fprintf(stderr, "Cannot allocate space for boundary triangles.\n");
+    exit(1);
+  }
  
   /* Classify the vertices into boundary or interior */
   boundary_flag = (char *)malloc(sizeof(char)*volmesh->nv);
@@ -70,7 +80,7 @@ void SurfaceExtract(TeTraMesh* volmesh, SurfaceMesh* surfmesh)
   face_num = 0;
   num_vertices = 0;
   for (n = 0; n < volmesh->nf; n++) {
-    printf("%2.1f%% done \r", 100.0*(double)(n)/(double)(volmesh->nf-1));
+    printf("%2.1f%% done \r", 100.0*(n+1)/volmesh->nf);
     fflush(stdout);
 
     // Get the vertices of the tetrahedron
@@ -257,6 +267,7 @@ void SurfaceExtract(TeTraMesh* volmesh, SurfaceMesh* surfmesh)
       
   free(vertex_indices);
   free(boundary_flag);
+  free(surfmesh_face);
 
   return;
 }
